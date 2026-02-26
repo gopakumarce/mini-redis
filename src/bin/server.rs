@@ -28,15 +28,23 @@ use tracing_subscriber::{
     fmt, layer::SubscriberExt, util::SubscriberInitExt, util::TryInitError, EnvFilter,
 };
 
-#[tokio::main]
+#[cfg_attr(feature = "netstack-backend", tokio::main(flavor = "current_thread"))]
+#[cfg_attr(not(feature = "netstack-backend"), tokio::main)]
 pub async fn main() -> mini_redis::Result<()> {
     set_up_logging()?;
 
     let cli = Cli::parse();
     let port = cli.port.unwrap_or(DEFAULT_PORT);
+    let bind_host = std::env::var("MINI_REDIS_BIND_HOST").unwrap_or_else(|_| {
+        if cfg!(feature = "netstack-backend") {
+            std::env::var("TOKIO_NETSTACK_STACK_IP").unwrap_or_else(|_| "10.200.0.2".to_string())
+        } else {
+            "127.0.0.1".to_string()
+        }
+    });
 
     // Bind a TCP listener
-    let listener = TcpListener::bind(&format!("127.0.0.1:{}", port)).await?;
+    let listener = TcpListener::bind(&format!("{}:{}", bind_host, port)).await?;
 
     server::run(listener, signal::ctrl_c()).await;
 
